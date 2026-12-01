@@ -1,0 +1,92 @@
+{
+	"floatingCamera": {
+		"title": "Camera preview",
+		"show": "Show camera preview",
+		"hide": "Hide camera preview",
+		"smaller": "Decrease preview size",
+		"larger": "Increase preview size"
+	},
+	"tooltips": {
+		"hideHUD": "Hide recording bar",
+		"hideHUDTip": "Hide the recording bar. Show it again from the tray icon.",
+		"closeApp": "Quit iprint",
+		"restartRecording": "Delete this recording and start a new one",
+		"cancelRecording": "Stop and delete this recording",
+		"pauseRecording": "Pause recording",
+		"resumeRecording": "Resume recording",
+		"expandHud": "Show all controls",
+		"collapseHud": "Show only camera and record",
+		"changeSource": "Choose another screen or window",
+		"systemAudio": "System audio: records the sound your computer plays",
+		"microphone": "Microphone: records your voice",
+		"camera": "Camera: records you as a separate layer you can move in the editor",
+		"openStudio": "Open Studio: the editor for your recordings"
+	},
+	"audio": {
+		"systemAudio": "System audio",
+		"microphone": "Microphone",
+		"inputDevice": "Input device"
+	},
+	"webcam": {
+		"searching": "Searching...",
+		"noneFound": "No camera found",
+		"unavailable": "Camera unavailable",
+		"camera": "Camera",
+		"cameraDevice": "Camera device",
+		"quality": "Camera quality",
+		"quality1080p": "1080p",
+		"quality1440p": "1440p",
+		"quality2160p": "4K"
+	},
+	"cursor": {
+		"name": "Editable cursor",
+		"editableTip": "Editable cursor: recorded separately, so you can restyle it and auto-zoom in the editor",
+		"systemTip": "System cursor: your real cursor, recorded in the video. No restyling, no auto-zoom."
+	},
+	"sourceSelector": {
+		"loading": "Loading screens and windows...",
+		"screens": "Screens ({{count}})",
+		"windows": "Windows ({{count}})",
+		"emptyTitle": "No screens or windows found",
+		"emptyDescription": "If you just granted screen recording permission, reload this picker.",
+		"loadFailedDescription": "iprint couldn't load your screens and windows. Reload this picker and try again.",
+		"defaultSourceName": "Screen"
+	},
+	"recording": {
+		"selectSource": "Choose a screen or window to record",
+		"systemPicker": "Your system will ask what to share",
+		"start": "Start recording",
+		"stop": "Stop and save the recording",
+		"saving": "Saving..."
+	},
+	"language": "Language",
+	"languageWithName": "Language: {{language}}",
+	"systemLanguagePrompt": {
+		"title": "Use your system language?",
+		"description": "We detected {{language}} as your system language. Do you want to switch iprint to {{language}}?",
+		"switch": "Switch to {{language}}",
+		"keepDefault": "Keep current language"
+	},
+	"softwareEncoderFallback": {
+		"title": "Switched to a backup encoder",
+		"description": "Your graphics card's encoder didn't start, so iprint switched to a backup. Your recording is fine, though your computer may work a little harder.",
+		"dismiss": "Got it",
+		"dontShowAgain": "Don't show again"
+	},
+	"deviceSettings": {
+		"title": "Device settings",
+		"close": "Close",
+		"micLevel": "Input level",
+		"micHint": "Speak to check your microphone",
+		"noMicrophones": "No microphone found",
+		"preview": "Preview",
+		"previewUnavailable": "Preview unavailable",
+		"about": "About",
+		"version": "Version {{version}}",
+		"checkingForUpdates": "Checking…",
+		"recording": "Recording",
+		"showWebcamPreview": "Show webcam preview",
+		"captureSettings": "Capture settings…",
+		"back": "Back"
+	}
+}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<title>iprint</title>
+		<style>
+			body {
+				margin: 0;
+				padding: 8px;
+				min-width: 220px;
+				font: 13px system-ui, sans-serif;
+			}
+			button {
+				display: block;
+				width: 100%;
+				margin: 4px 0;
+				padding: 8px 10px;
+				border: 1px solid #ccc;
+				border-radius: 8px;
+				background: #fff;
+				text-align: left;
+				font: inherit;
+				cursor: pointer;
+			}
+			button:hover,
+			button:focus-visible {
+				background: #f0f0f0;
+			}
+		</style>
+	</head>
+	<body>
+		<button type="button" data-mode="page">Capturar a página inteira</button>
+		<button type="button" data-mode="visible">Capturar a parte visível</button>
+		<script type="module" src="popup.js"></script>
+	</body>
+</html>

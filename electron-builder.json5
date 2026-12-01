@@ -1,0 +1,341 @@
+// @see - https://www.electron.build/configuration/configuration
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "com.marcosferreirarj.iprint",
+  "asar": true,
+  "productName": "iprint",
+  // There is deliberately no `electronVersion` here. electron-builder needs an EXACT
+  // version because it downloads the binaries for one release, and it takes that from
+  // package.json's `electron` devDependency, which is pinned without a caret for this
+  // reason. Setting it here as well would make the version two facts that have to agree,
+  // and nothing would notice when they stopped.
+  //
+  // The error that leads people here is "Electron version ... is a range, not a fixed
+  // version", raised when the project has no `node_modules/electron` of its own — a git
+  // worktree, typically, where module resolution finds the parent checkout's copy but
+  // electron-builder looks only at the project's. The fix is `npm ci` in the worktree, not
+  // a second declaration of the version.
+  // Declared rather than left to default BECAUSE the default is package.json's `author` — one
+  // name, where LICENSE has two holders. Feeds the Windows LegalCopyright, so leaving it
+  // implicit put an attribution on the binary that the LICENSE it ships alongside does not
+  // make. Any other surface that renders this line must repeat it byte-for-byte.
+  "copyright": "© 2025-2026 OpenScreen contributors — MIT License",
+  // Declared explicitly, NOT to start publishing from CI — every build still passes
+  // `--publish never`, which suppresses uploading only. What this turns on is the update
+  // METADATA: `latest.yml` / `latest-linux.yml`, the `.blockmap` used for differential
+  // downloads, `app-update.yml` inside resources, and the `package-type` marker in the deb
+  // that tells electron-updater which installer to run.
+  //
+  // Some of that was already being produced, because app-builder-lib falls back to inferring
+  // the provider from `.git/config`'s origin when no publish config is declared — which works
+  // in CI and silently stops working for anyone building from a source tarball. Declaring it
+  // (plus `repository` in package.json) makes it deterministic instead of incidental.
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "marcosferreirarj",
+      "repo": "iprint"
+    }
+  ],
+  // Fails the build when compositor_view.node is older than the crates/ Rust sources. Plain
+  // `npm run build` does not rebuild the addon, and a stale one fails SILENTLY at runtime
+  // (unknown scene fields are #[serde(default)]) rather than erroring. See the script header
+  // and technical-documentation/engineering/build-and-packaging.md.
+  //
+  // It also writes release/full/manifest.json, which `extraResources` below ships as
+  // resources/full/manifest.json: the marker electron/edition.ts reads to know the full
+  // video editor is installed.
+  "beforePack": "scripts/before-pack.cjs",
+  "npmRebuild": true,
+  // sharp ships ABI-stable (napi) prebuilt binaries with bundled libvips. Building it from source
+  // needs a system libvips we don't provide and breaks on CI/local ("vips-cpp.42 not found"), so we
+  // let electron-builder use the prebuilt instead of recompiling.
+  "buildDependenciesFromSource": false,
+  "compression": "normal",
+  // Strip unused Chromium locale pak files (saves ~20 MB). Only the locales the app ships
+  // (SUPPORTED_LOCALES in src/i18n/config.ts; `npm run i18n:check` compares the two lists).
+  "electronLanguages": [
+    "en-US",
+    "es",
+    "pt-BR"
+  ],
+  "directories": {
+    "output": "release/${version}",
+    // Also where `nsis.include` (build/installer.nsh) is resolved from.
+    "buildResources": "build"
+  },
+  "files": [
+    "dist",
+    "dist-electron",
+    // Exclude assets already bundled into extraResources (saves ~17 MB duplicate in asar)
+    "!dist/wallpapers/**",
+    "!dist/cursors/**",
+    "!dist/mediapipe/**",
+    "!dist/fonts/**",
+    // Exclude dead-weight node_modules: all frontend and electron code is pre-bundled by Vite (saves ~238 MB)
+    "!node_modules/**",
+    "!*.png",
+    "!preview*.png",
+    "!*.md",
+    "!README.md",
+    "!CONTRIBUTING.md",
+    "!LICENSE"
+  ],
+  // Asset layout contract: "wallpapers/" and "cursors/" under resourcesPath must
+  // align with assetBaseDir in electron/preload.ts (packaged branch).
+  // Native capture helpers + whisper-stt-server binaries (and their ggml
+  // backend sidecars) live under `electron/native/bin/<platform>-<arch>/`
+  // and the per-platform sections below limit them to the matching arch in
+  // each installer.
+  //
+  // TWO EDITIONS (docs/screenpresso-parity.md, section 3). What only the full video editor
+  // uses ships under `resources/full/`, laid out like `resources/` itself
+  // (`full/electron/native/bin/<tag>/`, `full/mediapipe/`), so a resolver that already walks
+  // `<resources>` only needs `<resources>/full` as one more base:
+  //   - the compositor addon (compositor_view.node), plus on Linux the `osff_*`-renamed
+  //     libav*/libsw* copies it links (the ffmpeg CLI and the capture helper use helper-ffmpeg/);
+  //   - speech-to-text: whisper-stt-server and its ggml/whisper/parakeet libraries;
+  //   - webcam segmentation: ONNX Runtime and the mediapipe model.
+  // Everything else is the base, both editions: the capture helpers, the cursor sampler and the
+  // ffmpeg CLI with its shared libraries (on Windows `ffmpeg-shared.exe` links the very av*.dll
+  // set the compositor uses, so those DLLs stay in the base and the addon finds them through
+  // the PATH entry compositorViewService prepends). The Windows installer removes full/ when its
+  // "Full video editor" box is unchecked (build/installer.nsh); on Linux scripts/build-deb-full.mjs
+  // moves it into a package of its own. Each platform's base filter and full filter below must
+  // stay complements of each other — scripts/before-pack.test.mjs checks that.
+  //
+  // ponytail: the STT model (ggml-small-q8_0.bin) is downloaded into the
+  // userData cache on first use by electron/stt/modelManager.ts, so no model
+  // files are bundled at build time.
+  "extraResources": [
+    // Attribution + LGPL source offer for the bundled ffmpeg DLLs and
+    // whisper.cpp binaries. Redistributing LGPL libraries obliges us to ship
+    // the notice with them, so it goes in resources/, not just in the repo.
+    {
+      "from": "THIRD-PARTY-NOTICES.md",
+      "to": "THIRD-PARTY-NOTICES.md"
+    },
+    // The full licence texts of the npm packages Vite bundles and of the crates compiled into
+    // the compositor addon. Generated, not committed: every build:* script runs
+    // `npm run licenses:generate` first. electron-builder only warns about a missing source
+    // here, so scripts/before-pack.cjs is what refuses to package without it.
+    {
+      "from": "build-licenses/THIRD-PARTY-LICENSES.txt",
+      "to": "THIRD-PARTY-LICENSES.txt"
+    },
+    {
+      "from": "LICENSE",
+      "to": "LICENSE"
+    },
+    {
+      "from": "public/wallpapers",
+      "to": "wallpapers"
+    },
+    {
+      "from": "public/cursors",
+      "to": "cursors"
+    },
+    // The segmentation model, out of the asar because the main process resolves it with
+    // `original-fs` (see realExistsSync in compositorViewService.ts), which cannot see inside
+    // app.asar, so a copy that ships only in `dist` resolves to null and the compositor draws the
+    // webcam unsegmented. Full edition only: only the compositor reads it. 457 KB.
+    {
+      "from": "public/mediapipe",
+      "to": "full/mediapipe"
+    },
+    // Written by scripts/before-pack.cjs (version + component list). Its presence is what
+    // electron/edition.ts calls "the full video editor is installed".
+    {
+      "from": "release/full/manifest.json",
+      "to": "full/manifest.json"
+    },
+    // The only fonts captions and annotations are drawn in: the compositor registers them
+    // privately (OPENSCREEN_FONTS_DIR, compositorViewService.ts) and never reads the machine's
+    // installed fonts. Out of the asar for the same raw-path reason as the model above; the
+    // renderer's picker specimens load the same copy through the asset base URL, so it stays in
+    // the base. 2.3 MB, with each family's OFL text beside it as the licence requires.
+    {
+      "from": "public/fonts",
+      "to": "fonts"
+    }
+  ],
+
+  "linux": {
+    // `build:linux` passes its targets on the command line, and the CLI REPLACES this list
+    // instead of adding to it: a target added here must be added there too.
+    "target": [
+      "deb"
+    ],
+    "icon": "icons/icons/png",
+    "artifactName": "${productName}-Linux-${version}.${ext}",
+    "maintainer": "Marcos Vinicios Ferreira <marcosferreirarj@users.noreply.github.com>",
+    "category": "AudioVideo",
+    "extraResources": [
+      {
+        "from": "electron/native/bin",
+        "to": "electron/native/bin",
+        // `**`, not `*`: the capture helper's ffmpeg libraries live one level
+        // deeper, in `linux-x64/helper-ffmpeg/`. They are in their own directory
+        // because `linux-x64/` also holds the compositor addon's copies of the
+        // same sonames with every symbol renamed to `osff_*`, and the helper
+        // must not find those — see scripts/build-linux-pipewire-helper.mjs.
+        // A single-level filter ships a helper that cannot start.
+        //
+        // The name is `helper-ffmpeg` rather than `ffmpeg` because that shorter
+        // name is taken: `linux-x64/ffmpeg` is the ffmpeg executable (the SDK's
+        // shared CLI, staged by build-linux-pipewire-helper.mjs with its RUNPATH
+        // on helper-ffmpeg/), and audioPeaks.ts resolves it by that path.
+        //
+        // The exclusions are the full edition, shipped by the entry below. The `libav*`/`libsw*`
+        // patterns are single-level, so they leave helper-ffmpeg/ alone.
+        "filter": [
+          "linux-*/**",
+          "!linux-*/compositor_view.node",
+          "!linux-*/libav*.so*",
+          "!linux-*/libsw*.so*",
+          "!linux-*/libonnxruntime.so",
+          "!linux-*/whisper-stt-server",
+          "!linux-*/libggml*",
+          "!linux-*/libwhisper*",
+          "!linux-*/libparakeet*",
+          "!linux-*/libgomp.so.1"
+        ]
+      },
+      {
+        "from": "electron/native/bin",
+        "to": "full/electron/native/bin",
+        // The compositor stays beside its renamed ffmpeg (its RUNPATH is $ORIGIN), and the STT
+        // stack beside its libgomp (RUNPATH $ORIGIN:$ORIGIN/bin): a whole set moves, never half.
+        "filter": [
+          "linux-*/compositor_view.node",
+          "linux-*/libav*.so*",
+          "linux-*/libsw*.so*",
+          "linux-*/libonnxruntime.so",
+          "linux-*/whisper-stt-server",
+          "linux-*/libggml*",
+          "linux-*/libwhisper*",
+          "linux-*/libparakeet*",
+          "linux-*/libgomp.so.1"
+        ]
+      }
+    ]
+  },
+  // The native compositor renders through wgpu/Vulkan (crates/compositor/src/d3d_linux.rs).
+  // With NO Vulkan ICD installed, `request_adapter` returns nothing — no GPU driver and no
+  // lavapipe software fallback either — so `probe()` answers "none" and the preview opens on
+  // "Preview unavailable on this machine". The Mesa package is what guarantees at least the
+  // software rasterizer exists.
+  //
+  // `depends` REPLACES electron-builder's default list instead of adding to it (app-builder-lib,
+  // FpmTarget.getDefaultDepends): the default is repeated verbatim, from `libgtk-3-0` to
+  // `libsecret-1-0`, and dropping one silently breaks the package. What follows is OURS, read by
+  // name rather than by position: `mesa-vulkan-drivers`, `libgbm1`, `libasound2`, `libgomp1`,
+  // `xdg-desktop-portal`. They stay in the base package even though some serve only the full
+  // editor, so `iprint-editor-completo` needs nothing beyond `iprint (= <version>)`.
+  //
+  // `libgbm1`, `libasound2` and `libgomp1` fill sonames nothing declared or bundled, measured on
+  // 1.9.1 installed in a bare Ubuntu 22.04:
+  //
+  //   libgbm1     — needed by the Electron binary ITSELF. Without it the app exits 127 on
+  //                 `libgbm.so.1: cannot open shared object file`, before any window.
+  //   libasound2  — same binary, same consequence. On 24.04+ the real package is
+  //                 `libasound2t64`, which `Provides: libasound2`, so the short name resolves
+  //                 on both, like `libgtk-3-0` above.
+  //   libgomp1    — GCC's OpenMP, needed by the 32 ELF files of the STT stack
+  //                 (whisper-stt-server, the libggml*, libwhisper, libparakeet). Without it the
+  //                 app starts and only transcription dies in ld.so.
+  //
+  // `xdg-desktop-portal` is the SAME class of bug, which the `verify-linux-package` check never
+  // sees: a portal is a D-Bus service and appears in no DT_NEEDED. All Linux capture goes
+  // through it — X11 included, the helper has no other path — and without it the app shows the
+  // raw zbus error (#324). Declaring it is not enough on its own: the ScreenCast implementation
+  // comes from a desktop-specific backend (-gnome, -kde, -wlr, -gtk), which cannot be chosen
+  // here. `portal.rs::portal_unavailable` names the backend to install at runtime.
+  "deb": {
+    "depends": [
+      "libgtk-3-0",
+      "libnotify4",
+      "libnss3",
+      "libxss1",
+      "libxtst6",
+      "xdg-utils",
+      "libatspi2.0-0",
+      "libuuid1",
+      "libsecret-1-0",
+      "mesa-vulkan-drivers",
+      "libgbm1",
+      "libasound2",
+      "libgomp1",
+      "xdg-desktop-portal"
+    ]
+  },
+  "win": {
+    "target": [
+      "nsis"
+    ],
+    "icon": "icons/icons/win/icon.ico",
+    "artifactName": "${productName}.Setup.${version}-${arch}.${ext}",
+    "extraResources": [
+      {
+        "from": "electron/native/bin",
+        "to": "electron/native/bin",
+        // The static ffmpeg.exe is excluded on purpose. scripts/fetch-ffmpeg.mjs
+        // vendors two artifacts into this directory: the shared av*.dll set
+        // (with ffmpeg-shared.exe, the CLI the app spawns, which links them) and a
+        // standalone static ffmpeg.exe that nothing in the app spawns. Shipping it
+        // added a large binary to every Windows installer, plus an LGPL
+        // redistribution obligation, for a file no shipped code opens.
+        //
+        // The other exclusions are the full edition, shipped by the entry below. The Visual C++
+        // runtime DLLs (scripts/stage-vcomp-runtime.mjs) go to BOTH: ~2 MB, and it keeps each
+        // side loadable on its own — ggml imports vcomp140 from its own folder, and
+        // onnxruntime.dll resolves the CRT through the base folder on PATH.
+        "filter": [
+          "win32-*/*",
+          "!win32-*/ffmpeg.exe",
+          "!win32-*/compositor_view.node",
+          "!win32-*/onnxruntime.dll",
+          "!win32-*/whisper-stt-server*",
+          "!win32-*/ggml*.dll",
+          "!win32-*/whisper.dll",
+          "!win32-*/parakeet.dll"
+        ]
+      },
+      {
+        "from": "electron/native/bin",
+        "to": "full/electron/native/bin",
+        "filter": [
+          "win32-*/compositor_view.node",
+          "win32-*/onnxruntime.dll",
+          "win32-*/whisper-stt-server*",
+          "win32-*/ggml*.dll",
+          "win32-*/whisper.dll",
+          "win32-*/parakeet.dll",
+          "win32-*/vcomp140.dll",
+          "win32-*/msvcp140*.dll",
+          "win32-*/vcruntime140*.dll"
+        ]
+      }
+    ]
+    // The D3D11 compositor addon deliberately does NOT travel through `files` into app.asar.
+    // Node loads .node files with LOAD_WITH_ALTERED_SEARCH_PATH, so the addon's own directory
+    // is searched for its dependencies; the ffmpeg DLLs it links are in the base folder, which
+    // `ensureFfmpegSharedDllsOnPath` (compositorViewService.ts) prepends to PATH before the
+    // require — the NSIS installer honours PATH.
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    // The "Full video editor" page: unchecked by default (docs/screenpresso-parity.md, 6.7);
+    // unchecked, it deletes resources\full after the files are laid down. Re-running the
+    // installer changes the choice.
+    "include": "build/installer.nsh",
+    // The page's text is translated for exactly these, matching SUPPORTED_LOCALES.
+    "multiLanguageInstaller": true,
+    "installerLanguages": [
+      "en_US",
+      "pt_BR",
+      "es_ES"
+    ]
+  }
+}

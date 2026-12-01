@@ -1,0 +1,89 @@
+{
+	"menu": {
+		"captureRegion": "Capturar região",
+		"captureFullscreen": "Capturar tela cheia",
+		"capturePreviousRegion": "Capturar região anterior",
+		"recordVideo": "Gravar vídeo",
+		"recordArea": "Gravar uma área",
+		"openGallery": "Abrir galeria",
+		"hideButton": "Ocultar este botão"
+	},
+	"notify": {
+		"failedTitle": "A captura falhou",
+		"colorCopied": "Cor copiada para a área de transferência",
+		"formatFallbackTitle": "Salvo em PNG",
+		"saveFailedTitle": "Não foi possível salvar a captura"
+	},
+	"overlay": {
+		"hint": {
+			"region": "Arraste para selecionar uma região ou clique em uma janela",
+			"window": "Clique na janela que deseja capturar",
+			"color": "Clique para copiar a cor sob o cursor",
+			"scroll": "Selecione a área que rola",
+			"recordArea": "Selecione a área a gravar"
+		},
+		"cursorOn": "Cursor: sim (M)",
+		"cursorOff": "Cursor: não (M)",
+		"helpKey": "Ajuda (H)",
+		"help": {
+			"title": "Teclado e mouse",
+			"drag": "Arraste uma região: ela é capturada ao soltar o mouse",
+			"click": "Clicar em uma janela destacada: captura essa janela",
+			"cursor": "M: inclui ou não o cursor do mouse",
+			"cancel": "Esc ou botão direito: cancela"
+		}
+	},
+	"floating": {
+		"tooltip": "Capturar região (clique direito para mais, arraste para mover)"
+	},
+	"scroll": {
+		"frames": "{{n}} quadros capturados — role a página",
+		"scrolling": "Rolando… {{n}} quadros",
+		"stitching": "Juntando os quadros…",
+		"addFrame": "Adicionar quadro",
+		"auto": "Rolar automaticamente",
+		"finish": "Concluir",
+		"cancel": "Cancelar"
+	},
+	"settings": {
+		"saving": "Salvamento",
+		"format": "Formato da imagem",
+		"fileName": "Nome do arquivo",
+		"fileNameHelp": "{yyyy} {MM} {dd} {HH} {mm} {ss} viram a data e a hora",
+		"afterCapture": "Depois da captura",
+		"save": "Salvar na pasta de trabalho",
+		"copy": "Copiar para a área de transferência",
+		"clipboardOnly": "Só área de transferência (não salvar)",
+		"open": "Depois abrir",
+		"openEditor": "O editor de imagem",
+		"openGallery": "A galeria",
+		"openNone": "Nada",
+		"resize": "Reduzir para caber em",
+		"border": "Adicionar borda",
+		"watermark": "Adicionar marca d'água",
+		"capture": "Captura",
+		"includeCursor": "Incluir o cursor do mouse",
+		"allDisplays": "Tela cheia captura todos os monitores",
+		"floatingButton": "Mostrar o botão flutuante de captura",
+		"keepInTray": "Continuar na bandeja ao fechar a janela",
+		"galleryCleanup": "Mover capturas antigas para a lixeira depois de",
+		"days": "dias",
+		"shortcuts": "Atalhos",
+		"shortcutDuplicate": "Usado duas vezes",
+		"shortcutTaken": "Em uso por outro programa",
+		"shortcutInvalid": "Atalho inválido",
+		"pressKeys": "Pressione as teclas…",
+		"none": "Nenhum",
+		"clear": "Remover atalho"
+	},
+	"actions": {
+		"captureRegion": "Capturar região",
+		"captureFullscreen": "Capturar tela cheia",
+		"capturePreviousRegion": "Capturar região anterior",
+		"captureScrolling": "Captura com rolagem",
+		"recordVideo": "Gravar vídeo",
+		"recordArea": "Gravar uma área",
+		"openGallery": "Abrir galeria",
+		"openApp": "Abrir o app"
+	}
+}

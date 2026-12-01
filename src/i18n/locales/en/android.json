@@ -1,0 +1,27 @@
+{
+	"title": "Android capture",
+	"refresh": "Refresh",
+	"devices": "Devices",
+	"noDevices": "No device connected. Plug in the phone with USB debugging turned on, then refresh.",
+	"adbNotFound": "adb was not found",
+	"adbNotFoundHint": "Install Android SDK Platform-Tools and add it to PATH (or set ANDROID_HOME), then refresh:",
+	"capture": "Capture",
+	"capturing": "Capturing…",
+	"error": "Capture failed: {{message}}",
+	"previewAlt": "Last capture from the device",
+	"savedTo": "Saved to {{path}}",
+	"state": {
+		"device": "ready",
+		"unauthorized": "unauthorized",
+		"offline": "offline",
+		"no-permissions": "no permissions",
+		"other": "{{state}}"
+	},
+	"hint": {
+		"unauthorized": "Unlock the phone and accept the \"Allow USB debugging?\" prompt, then refresh.",
+		"offline": "The device is not responding. Reconnect the cable or restart USB debugging, then refresh.",
+		"no-permissions": "Your user cannot access the device. Add the Android udev rules, then reconnect.",
+		"other": "The device is not ready yet. Refresh in a moment."
+	},
+	"notSaved": "Not saved to a file: the capture settings keep captures off the disk."
+}

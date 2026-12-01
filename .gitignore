@@ -1,0 +1,100 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-electron
+dist-ssr
+*.local
+.env
+
+# Native helper build outputs
+/electron/native/wgc-capture/build/
+/electron/native/compositor-view/build/
+/electron/native/bin/
+/electron/native/pipewire-capture/build/
+/electron/native/pipewire-capture/target/
+
+# Native macOS generated files
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Editor directories and files
+.vscode/*
+.zed/
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+release/**
+*.kiro/
+.claude/
+.worktrees/
+# npx electron-builder --mac --win
+
+# Playwright
+test-results
+playwright-report/
+
+# Vitest browser mode screenshots
+__screenshots__/
+.vitest-attachments/
+
+# shell files
+/shell.sh
+# Nix
+result
+result-*
+.direnv/
+
+#kilocode
+.kilo/
+
+#others
+
+**/*.import
+
+# Auto-caption model + ORT wasm — regenerated at build by scripts/fetch-caption-model.mjs
+/caption-assets/
+
+# Third-party licence texts, regenerated before every package by
+# scripts/generate-third-party-licenses.mjs (`npm run licenses:generate`).
+/build-licenses/
+
+# Native STT artifacts — whisper-stt-server binaries + ggml backend sidecars.
+/electron/native/bin/
+/electron/native/models/
+
+# Build cache for the native STT server (FetchContent clones + CMake build).
+/.cache/
+
+# Vite's dependency cache, moved out of node_modules so concurrent dev servers
+# (main checkout + worktrees, which share node_modules via a junction) stop
+# re-optimising into each other's cache. See `cacheDir` in vite.config.ts.
+/.vite-cache/
+
+opencode.json
+opencode.json
+
+# Frames dumped by `npm run bench:export -- --dumpFrame=N`, for eyes only.
+bench-frame-*.png
+
+# POC inputs (real recordings) and outputs — big, and not source.
+poc/media/
+poc/out/
+
+# cc-delegate worker worktrees/branches + scratch test artifacts.
+.cc-delegate/
+
+tmp_handoff.md

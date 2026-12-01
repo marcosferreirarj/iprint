@@ -1,0 +1,9 @@
+{
+	"title": "Lector de códigos QR y de barras",
+	"reading": "Leyendo códigos…",
+	"nothingFound": "No se encontró ningún código QR ni de barras",
+	"nothingFoundHint": "Intenta capturar un área más grande alrededor del código.",
+	"copy": "Copiar",
+	"copied": "Copiado",
+	"openLink": "Abrir enlace"
+}

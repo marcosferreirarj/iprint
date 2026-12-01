@@ -1,0 +1,27 @@
+{
+	"title": "Captura do Android",
+	"refresh": "Atualizar",
+	"devices": "Dispositivos",
+	"noDevices": "Nenhum dispositivo conectado. Conecte o celular com a depuração USB ativada e atualize.",
+	"adbNotFound": "O adb não foi encontrado",
+	"adbNotFoundHint": "Instale o Android SDK Platform-Tools e coloque-o no PATH (ou defina ANDROID_HOME); depois atualize:",
+	"capture": "Capturar",
+	"capturing": "Capturando…",
+	"error": "A captura falhou: {{message}}",
+	"previewAlt": "Última captura do dispositivo",
+	"savedTo": "Salvo em {{path}}",
+	"state": {
+		"device": "pronto",
+		"unauthorized": "não autorizado",
+		"offline": "offline",
+		"no-permissions": "sem permissão",
+		"other": "{{state}}"
+	},
+	"hint": {
+		"unauthorized": "Desbloqueie o celular e aceite o aviso \"Permitir depuração USB?\"; depois atualize.",
+		"offline": "O dispositivo não responde. Reconecte o cabo ou reinicie a depuração USB e atualize.",
+		"no-permissions": "Seu usuário não tem acesso ao dispositivo. Adicione as regras udev do Android e reconecte.",
+		"other": "O dispositivo ainda não está pronto. Atualize em instantes."
+	},
+	"notSaved": "Não salvo em arquivo: as configurações de captura não gravam no disco."
+}
