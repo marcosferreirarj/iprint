@@ -1,0 +1,1384 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+	app,
+	BrowserWindow,
+	ipcMain,
+	Menu,
+	Notification,
+	nativeImage,
+	net,
+	screen,
+	session,
+	shell,
+	Tray,
+} from "electron";
+import { ShortcutBinding } from "../src/lib/shortcuts";
+import { flushChatPersistence } from "./ai-edition/chat-service";
+import { AppSettingsStore } from "./app-settings";
+import {
+	blockedFromInstalling,
+	checkForSelfUpdate,
+	downloadSelfUpdate,
+	installSelfUpdate,
+	type UpdateOutcome,
+} from "./auto-updater";
+import {
+	BACKGROUND_UPDATE_FIRST_CHECK_MS,
+	BACKGROUND_UPDATE_INTERVAL_MS,
+	runUnblockedDownloadAndInstall,
+	shouldStartBackgroundUpdateTimer,
+	type UpdateBadge,
+} from "./background-update";
+import { bringToFront } from "./bringToFront";
+import { onRecordingStateChanged as onCaptureRecordingStateChanged } from "./capture/captureService";
+import { CaptureSettingsStore } from "./capture/captureSettings";
+import { getFloatingButtonWindow } from "./capture/floatingButton";
+import { defaultWorkspaceDir } from "./capture/workspace";
+import {
+	type CaptureFeatureHost,
+	captureActionHandlers,
+	captureTrayItems,
+	registerCaptureFeatures,
+} from "./captureFeatures";
+import { parseCliArgs } from "./cli/args";
+import { runCli } from "./cli/cliMain";
+import { disableHttpCacheForDevServer } from "./dev-http-cache";
+import { mainLogFile } from "./diagnostics/main-log-file";
+import { buildEditMenuSubmenu, type EditorUndoRedoChannel, routeEditorUndoRedo } from "./edit-menu";
+import { fullEditionInstalled } from "./edition/ipc";
+import { createGalleryWindow } from "./gallery/window";
+import {
+	isGlobalShortcutAvailable,
+	loadAndRegisterGlobalShortcut,
+	registerActionShortcuts,
+	registerOpenAppShortcut,
+	unregisterAllGlobalShortcuts,
+} from "./globalShortcut";
+import { mainT, setMainLocale } from "./i18n";
+import { getInstallChannel, offersUpdateCheck, ownsItsUpdates } from "./install-channel";
+import {
+	getCurrentRecordingScreenPath,
+	getSelectedDesktopSource,
+	registerIpcHandlers,
+} from "./ipc/handlers";
+import { isOnlyLingeringOverlay } from "./lingeringOverlay";
+import { installMainProcessErrorGuards } from "./main-process-errors";
+import { serveAppChannel } from "./mcp/app-channel";
+import { showMessageBoxOver } from "./messageBox";
+import { describeChildProcessGone, describeRenderProcessGone } from "./processGoneLog";
+import { PRODUCT_NAME } from "./product";
+import { setDisplaySleepBlocked } from "./recording/displaySleepBlocker";
+import { RecordingsDirManager } from "./recording/recordingsDirManager";
+import { createSimpleEditorWindow } from "./simple-editor/window";
+import { offersStarPrompt, REPO_URL } from "./star-prompt";
+import { registerSttIpc, releaseStt, shutdownStt } from "./stt";
+import { onAllWindowsClosed } from "./trayLifecycle";
+import { checkLatestRelease } from "./update-checker";
+import {
+	doNotTrack,
+	loadUsagePingState,
+	sendUsagePing,
+	setUsagePingEnabled,
+	USAGE_PING_CONFIGURED,
+	USAGE_PING_INTERVAL_MS,
+} from "./usage-ping";
+import { configureWaylandSupport } from "./wayland";
+import {
+	createCountdownOverlayWindow,
+	createEditorWindow,
+	createHudOverlayWindow,
+	createSourceSelectorWindow,
+	getCameraPreviewWindow,
+} from "./windows";
+import { isWindowsUpdatePending } from "./windows-update";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// CLI mode: `openscreen export|record|info|help ...` runs headless without
+// HUD/tray/menu. Parsed before any GUI side effects; see electron/cli/.
+const cliCommand = parseCliArgs(process.argv, app.isPackaged ? 1 : 2);
+
+// This CLI flag selects a source index, not the X server GTK should connect to.
+if (process.platform === "linux" && cliCommand?.kind === "record") {
+	app.commandLine.removeSwitch("display");
+}
+
+// CLI runs skip the single-instance lock so `openscreen export/record` works
+// while the GUI app is open. They share its userData, but not its Chromium
+// profile: runCli gives each run its own sessionData (see cli/sessionData.ts).
+const hasSingleInstanceLock = cliCommand ? false : app.requestSingleInstanceLock();
+
+// On every app launch, not only under OPENSCREEN_DIAGNOSTIC. Installed here, before
+// anything below logs. Only the instance holding the lock writes, so a second launch
+// never rotates the file under the running one, and never in a CLI run, whose stdout
+// is its own protocol.
+if (hasSingleInstanceLock) {
+	app.setAppLogsPath(path.join(app.getPath("userData"), "logs"));
+	mainLogFile.install(app.getPath("logs"), `launch ${app.getVersion()} pid ${process.pid}`);
+}
+
+// Keep the session default while allowing explicit Xwayland launches.
+if (process.platform === "linux") {
+	configureWaylandSupport(app.commandLine, process.env);
+}
+
+disableHttpCacheForDevServer(app.commandLine, process.env);
+
+installMainProcessErrorGuards();
+
+const recordingsDirManager = new RecordingsDirManager(app.getPath("userData"), () => isRecording);
+
+export const DEFAULT_RECORDINGS_DIR = recordingsDirManager.defaultDir;
+
+// Mutable: reassigned by setRecordingsDir() when the user picks another folder.
+// `handlers.ts` imports this as a live named binding, so every call site there
+// sees the change immediately, with no restart.
+export let RECORDINGS_DIR = recordingsDirManager.dir;
+
+async function ensureRecordingsDir() {
+	try {
+		await recordingsDirManager.ensureExists();
+		console.log("RECORDINGS_DIR:", RECORDINGS_DIR);
+		console.log("User Data Path:", app.getPath("userData"));
+	} catch (error) {
+		console.error("Failed to create recordings directory:", error);
+	}
+}
+
+/**
+ * Switches where new recordings are written. `null` resets to the default
+ * (userData/recordings). Existing files stay where they are. Refused while a
+ * recording is active; see RecordingsDirManager.setDir.
+ */
+export async function setRecordingsDir(customDir: string | null): Promise<string> {
+	RECORDINGS_DIR = await recordingsDirManager.setDir(customDir);
+	return RECORDINGS_DIR;
+}
+
+export function getRecordingsDirInfo() {
+	return recordingsDirManager.getInfo();
+}
+
+/** Without a custom folder, takes land in the active capture workspace, where the gallery
+ *  lists them. Runs at startup, when the workspace changes and when a take ends. */
+function syncRecordingsDirToWorkspace() {
+	const { activeWorkspace } = captureSettings().get();
+	RECORDINGS_DIR = recordingsDirManager.followWorkspace(
+		activeWorkspace ?? defaultWorkspaceDir(app.getPath("pictures")),
+	);
+}
+
+// The built directory structure
+//
+// ├─┬─┬ dist
+// │ │ └── index.html
+// │ │
+// │ ├─┬ dist-electron
+// │ │ ├── main.js
+// │ │ └── preload.mjs
+// │
+process.env.APP_ROOT = path.join(__dirname, "..");
+
+// Use ['ENV_NAME'] avoid vite:define plugin - Vite@2.x
+export const VITE_DEV_SERVER_URL = process.env["VITE_DEV_SERVER_URL"];
+export const MAIN_DIST = path.join(process.env.APP_ROOT, "dist-electron");
+export const RENDERER_DIST = path.join(process.env.APP_ROOT, "dist");
+
+process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
+	? path.join(process.env.APP_ROOT, "public")
+	: RENDERER_DIST;
+
+// Window references
+let mainWindow: BrowserWindow | null = null;
+let sourceSelectorWindow: BrowserWindow | null = null;
+let countdownOverlayWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let selectedSourceName = "";
+const trayIconSize = 24;
+
+// Tray Icons
+const defaultTrayIcon = getTrayIcon("iprint-tray.png", trayIconSize);
+const recordingTrayIcon = getTrayIcon("rec-button.png", trayIconSize);
+
+function createWindow() {
+	if (isWindowsUpdatePending()) return;
+	if (mainWindow && !mainWindow.isDestroyed()) {
+		return;
+	}
+
+	mainWindow = createHudOverlayWindow();
+}
+
+let captureSettingsStore: CaptureSettingsStore | null = null;
+/** Set once the capture features are registered (app ready); the tray and shortcuts use it. */
+let captureHost: CaptureFeatureHost | null = null;
+
+/** One global shortcut per capture action; says which keys another program holds (decision 6). */
+function registerCaptureShortcuts() {
+	const host = captureHost;
+	if (!host) return;
+	// Open App keeps its own binding and dialog (loadAndRegisterGlobalShortcut).
+	const { openApp: _openApp, ...accelerators } = captureSettings().get().shortcuts;
+	const refused = registerActionShortcuts(accelerators, captureActionHandlers(host));
+	for (const shortcut of refused) {
+		if (!Notification.isSupported()) continue;
+		const notice = new Notification({
+			title: mainT("tray", "shortcutTakenTitle") || "Shortcut unavailable",
+			body: mainT("tray", "shortcutTakenBody", { shortcut }) || `${shortcut} is taken`,
+		});
+		// The capture settings, where the key is changed, are in the HUD's gear panel.
+		notice.on("click", showMainWindow);
+		notice.show();
+	}
+}
+
+/** Created on first use: userData may be redirected before the app is ready. */
+function captureSettings(): CaptureSettingsStore {
+	captureSettingsStore ??= new CaptureSettingsStore(app.getPath("userData"));
+	return captureSettingsStore;
+}
+
+/** The last window closed: stay in the tray (decision 6.8) or quit, per the user's setting. */
+function handleLastWindowClosed() {
+	const action = onAllWindowsClosed({
+		cli: false,
+		keepInTray: captureSettings().get().keepInTrayOnClose,
+		quitting: sttShutdownPromise !== null,
+	});
+	if (action === "stay-in-tray") {
+		console.info("[app] the last window closed; staying in the tray");
+		// Nothing on screen needs the Whisper helper: let the model and GPU go until next time.
+		void releaseStt().catch((error) => console.warn("[stt] release failed:", error));
+		announceStillRunningOnce();
+		return;
+	}
+	if (!sttShutdownPromise) {
+		console.info("[app] the last window closed; quitting");
+	}
+	app.quit();
+}
+
+/** The first time the last window closes, say the app is still there and how to leave it. */
+function announceStillRunningOnce() {
+	const settings = captureSettings();
+	if (settings.get().trayNoticeShown || !Notification.isSupported()) return;
+	new Notification({
+		title: mainT("tray", "stillRunningTitle") || "iprint is still running",
+		body: mainT("tray", "stillRunningBody") || "Quit from the tray icon's menu.",
+	}).show();
+	settings.update((current) => ({ ...current, trayNoticeShown: true }));
+}
+
+function showMainWindow() {
+	if (mainWindow && !mainWindow.isDestroyed()) {
+		bringToFront(mainWindow);
+		return;
+	}
+
+	createWindow();
+}
+
+if (cliCommand) {
+	runCli(cliCommand);
+} else if (hasSingleInstanceLock) {
+	app.on("second-instance", () => {
+		showMainWindow();
+	});
+} else {
+	app.quit();
+}
+
+function isEditorWindow(window: BrowserWindow) {
+	return window.webContents.getURL().includes("windowType=editor");
+}
+
+function sendEditorMenuAction(
+	channel: "menu-load-project" | "menu-save-project" | "menu-save-project-as" | "menu-new-project",
+) {
+	let targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
+
+	if (!targetWindow || targetWindow.isDestroyed() || !isEditorWindow(targetWindow)) {
+		createEditorWindowWrapper();
+		targetWindow = mainWindow;
+		if (!targetWindow || targetWindow.isDestroyed()) return;
+
+		targetWindow.webContents.once("did-finish-load", () => {
+			if (!targetWindow || targetWindow.isDestroyed()) return;
+			targetWindow.webContents.send(channel);
+		});
+		return;
+	}
+
+	targetWindow.webContents.send(channel);
+}
+
+/**
+ * Resolve which window the Edit menu's Undo/Redo is aimed at. The routing itself
+ * is `routeEditorUndoRedo`, in `edit-menu.ts`, where a test can reach it.
+ */
+function sendEditorUndoRedo(channel: EditorUndoRedoChannel) {
+	const targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
+	routeEditorUndoRedo(channel, targetWindow, () => !!targetWindow && isEditorWindow(targetWindow));
+}
+
+function setupApplicationMenu() {
+	const template: Electron.MenuItemConstructorOptions[] = [
+		{
+			label: mainT("common", "actions.file") || "File",
+			submenu: [
+				{
+					label: mainT("dialogs", "unsavedChanges.newProject") || "New Project",
+					accelerator: "CmdOrCtrl+N",
+					click: () => sendEditorMenuAction("menu-new-project"),
+				},
+				{ type: "separator" as const },
+				{
+					label: mainT("dialogs", "unsavedChanges.loadProject") || "Load Project…",
+					accelerator: "CmdOrCtrl+O",
+					click: () => sendEditorMenuAction("menu-load-project"),
+				},
+				{
+					label: mainT("dialogs", "unsavedChanges.saveProject") || "Save Project…",
+					accelerator: "CmdOrCtrl+S",
+					click: () => sendEditorMenuAction("menu-save-project"),
+				},
+				{
+					label: mainT("dialogs", "unsavedChanges.saveProjectAs") || "Save Project As…",
+					accelerator: "CmdOrCtrl+Shift+S",
+					click: () => sendEditorMenuAction("menu-save-project-as"),
+				},
+				{ type: "separator" as const },
+				{
+					role: "quit" as const,
+					label: mainT("common", "actions.quit") || "Quit",
+				},
+			],
+		},
+		{
+			label: mainT("common", "actions.edit") || "Edit",
+			// Built in `edit-menu.ts` — read its header for why Undo/Redo are not roles.
+			submenu: buildEditMenuSubmenu({
+				label: (key, fallback) => mainT("common", key) || fallback,
+				dispatch: sendEditorUndoRedo,
+			}),
+		},
+		{
+			label: mainT("common", "actions.view") || "View",
+			submenu: [
+				{
+					role: "reload",
+					label: mainT("common", "actions.reload") || "Reload",
+				},
+				{
+					role: "forceReload",
+					label: mainT("common", "actions.forceReload") || "Force Reload",
+				},
+				{
+					role: "toggleDevTools",
+					label: mainT("common", "actions.toggleDevTools") || "Toggle Developer Tools",
+				},
+				{ type: "separator" },
+				{
+					role: "resetZoom",
+					label: mainT("common", "actions.actualSize") || "Actual Size",
+				},
+				{
+					role: "zoomIn",
+					label: mainT("common", "actions.zoomIn") || "Zoom In",
+				},
+				{
+					role: "zoomOut",
+					label: mainT("common", "actions.zoomOut") || "Zoom Out",
+				},
+				{ type: "separator" },
+				{
+					role: "togglefullscreen",
+					label: mainT("common", "actions.toggleFullScreen") || "Toggle Full Screen",
+				},
+			],
+		},
+		{
+			label: mainT("common", "actions.window") || "Window",
+			submenu: [
+				{
+					role: "minimize",
+					label: mainT("common", "actions.minimize") || "Minimize",
+				},
+				{
+					role: "close",
+					label: mainT("common", "actions.close") || "Close",
+				},
+			],
+		},
+		{
+			label: mainT("common", "actions.help") || "Help",
+			submenu: [
+				...(canOfferUpdateCheck()
+					? [
+							{
+								label: mainT("common", "actions.checkForUpdates") || "Check for Updates",
+								click: runUpdateCheck,
+							},
+							{ type: "separator" as const },
+						]
+					: []),
+				{
+					label: mainT("common", "actions.starOnGithub") || "Star on GitHub",
+					click: runStarOnGithub,
+				},
+			],
+		},
+	];
+
+	const menu = Menu.buildFromTemplate(template);
+	Menu.setApplicationMenu(menu);
+}
+
+function createTray() {
+	tray = new Tray(defaultTrayIcon);
+	tray.on("click", () => {
+		showMainWindow();
+	});
+	// Windows fires "click" before "double-click": the HUD shows, then the gallery opens over it.
+	tray.on("double-click", () => {
+		createGalleryWindow();
+	});
+}
+
+function getTrayIcon(filename: string, size: number) {
+	return nativeImage
+		.createFromPath(path.join(process.env.VITE_PUBLIC || RENDERER_DIST, filename))
+		.resize({
+			width: size,
+			height: size,
+			quality: "best",
+		});
+}
+
+let updateCheckInFlight = false;
+/** Aborted on quit so a pending check cannot outlive the app and pop a dialog on the way out —
+ *  or reject into `main-process-errors`, which re-throws and would take the process with it. */
+let updateCheckAbort: AbortController | null = null;
+
+/** Every update affordance in the app keys off this one answer, so that the rule in
+ *  install-channel.ts cannot be asked two different ways by the menu, the tray and the HUD.
+ *
+ *  The tray used to enforce the recording veto structurally — its
+ *  recording template holds nothing but "Stop Recording" — but the app and Help menus are
+ *  built once and would otherwise stay live mid-take, and `blockedFromInstalling` only vetoes
+ *  the install, i.e. after a 240 MB download has already competed with the encoder. Every
+ *  surface is rebuilt when the flag flips (see `setupApplicationMenu`/`updateTrayMenu`). */
+function canOfferUpdateCheck(): boolean {
+	return offersUpdateCheck({ recording: isRecording || recordingStartPending });
+}
+
+/** Message boxes must be owned by a window. The HUD is `alwaysOnTop` and `skipTaskbar`
+ *  (electron/windows.ts), so an unowned dialog opens *behind* it on Windows and most Linux
+ *  WMs, with no taskbar entry to recover it — the user sees a button flash and nothing else.
+ *  Mirrors what ipc/handlers.ts already does for its own dialogs. */
+function showMessageBox(options: Electron.MessageBoxOptions) {
+	const visible = (win: BrowserWindow | null) =>
+		win && !win.isDestroyed() && win.isVisible() ? win : null;
+	// A modal owned by a hidden window may never be drawn, so an unowned dialog is the safer
+	// fallback when the HUD has been closed to the tray.
+	const parent = visible(BrowserWindow.getFocusedWindow()) ?? visible(mainWindow);
+	return showMessageBoxOver(parent, options);
+}
+
+/** Menu, tray and renderer all end up here, so the link cannot drift between them. */
+function runStarOnGithub() {
+	shell.openExternal(REPO_URL).catch((error) => {
+		console.error("[star] could not open the repo page", error);
+	});
+}
+
+/** Menu and tray entry point. Not `void checkForUpdates()`: an unhandled rejection here is
+ *  re-thrown by main-process-errors and would take the main process with it. */
+function runUpdateCheck() {
+	checkForUpdates().catch((error) => {
+		console.error("[updates] check failed", error);
+	});
+}
+
+function runApplyUpdate() {
+	applyUpdate().catch((error) => {
+		console.error("[updates] update failed", error);
+	});
+}
+
+/** Mirrors the flag that already drives the tray icon. An update must never interrupt a take —
+ *  and on Windows it physically cannot, because the capture helpers spawn from inside the
+ *  install directory and NSIS cannot overwrite a running .exe. */
+let isRecording = false;
+let recordingStartPending = false;
+let backgroundUpdateTimer: ReturnType<typeof setInterval> | null = null;
+/** The update button, shown by the HUD, the editor and the tray; null hides it. Only a background
+ *  check and the downloads it leads to set it: the manual check keeps its own dialogs. */
+let updateBadge: UpdateBadge | null = null;
+/** Set when the self-updater failed and only the release lookup found the version: the button
+ *  then opens this page, the one way out a broken updater leaves. */
+let updateReleasePage: string | null = null;
+let applyUpdateInFlight = false;
+
+function setUpdateBadge(badge: UpdateBadge | null, releasePage: string | null = null) {
+	updateBadge = badge;
+	updateReleasePage = releasePage;
+	for (const window of BrowserWindow.getAllWindows()) {
+		if (!window.isDestroyed()) window.webContents.send("update-badge-changed", badge);
+	}
+	updateTrayMenu(isRecording);
+}
+
+function installBlock(): string | null {
+	return blockedFromInstalling({
+		recording: isRecording || recordingStartPending,
+		editorHasUnsavedChanges,
+		platform: process.platform,
+	});
+}
+
+async function showBlockedInstall(blocked: string) {
+	await showMessageBox({
+		type: "info",
+		title: PRODUCT_NAME,
+		message:
+			blocked === "unsaved-changes"
+				? mainT("dialogs", "unsavedChanges.message")
+				: mainT("common", "updates.blockedRecording"),
+	});
+}
+
+async function installWhenReady() {
+	let blocked: string | null = null;
+	await installSelfUpdate(() => {
+		blocked = installBlock();
+		return blocked === null;
+	});
+	if (blocked) await showBlockedInstall(blocked);
+}
+
+let usagePingEnabled = true;
+
+/** Hidden where the ping never runs anyway: no project to send to, a dev build, or DO_NOT_TRACK set. */
+function showUsagePingToggle(): boolean {
+	return USAGE_PING_CONFIGURED && getInstallChannel() !== "dev" && !doNotTrack(process.env);
+}
+
+/** The box shows a choice once it is stored: one the disk refused leaves it as it was. */
+async function persistUsagePingEnabled(enabled: boolean) {
+	const userData = app.getPath("userData");
+	while (!setUsagePingEnabled(userData, enabled)) {
+		const choice = await showMessageBox({
+			type: "warning",
+			title: PRODUCT_NAME,
+			message:
+				mainT("common", "usagePing.notSaved") ||
+				"OpenScreen could not save this choice, so it is unchanged.",
+			buttons: [
+				mainT("common", "actions.tryAgain") || "Try Again",
+				mainT("common", "actions.cancel") || "Cancel",
+			],
+			defaultId: 0,
+			cancelId: 1,
+		});
+		if (choice.response !== 0) break;
+	}
+	usagePingEnabled = loadUsagePingState(userData).enabled;
+	updateTrayMenu(isRecording);
+}
+
+function runUsagePing() {
+	if (!USAGE_PING_CONFIGURED) return;
+	void sendUsagePing(app.getPath("userData"), {
+		version: app.getVersion(),
+		os: process.platform,
+		arch: process.arch,
+		channel: getInstallChannel(),
+		surface: "app",
+	});
+}
+
+async function downloadAndInstall(latestVersion: string) {
+	const result = await runUnblockedDownloadAndInstall({
+		download: downloadSelfUpdate,
+		blocked: installBlock,
+		confirmRestart: async () => {
+			const restart = await showMessageBox({
+				type: "info",
+				title: PRODUCT_NAME,
+				message: mainT("common", "updates.readyToInstall", { latestVersion }),
+				buttons: [
+					mainT("common", "actions.restartNow") || "Restart Now",
+					mainT("common", "actions.cancel") || "Cancel",
+				],
+				defaultId: 0,
+				cancelId: 1,
+			});
+			return restart.response;
+		},
+		install: installWhenReady,
+	});
+	if (result.status === "failed") {
+		await showMessageBox({
+			type: "error",
+			title: PRODUCT_NAME,
+			// Not `updates.failed`: the CHECK succeeded — that is how we got here — and telling
+			// the user we could not check for updates sends them looking in the wrong place.
+			message: mainT("common", "updates.downloadFailed"),
+			detail: result.error.message,
+		});
+		return;
+	}
+	// Downloaded, then left for later: the button now restarts straight into it.
+	if (result.status === "blocked" || result.status === "cancelled") {
+		setUpdateBadge({ state: "ready", version: latestVersion });
+	}
+	if (result.status === "blocked") {
+		const blocked = installBlock();
+		if (blocked) await showBlockedInstall(blocked);
+	}
+}
+
+/** Never a dialog: a background find becomes the update button, and a failure is only logged. */
+async function runBackgroundUpdateCheck() {
+	if (updateCheckInFlight || !canOfferUpdateCheck()) return;
+	updateCheckInFlight = true;
+	try {
+		const outcome = await probeSelfUpdate();
+		if (outcome.kind === "failed") {
+			// A broken updater or a missing feed. The release lookup does not go through
+			// electron-updater, so the user is still pointed at the release page instead of being
+			// left on this version for good.
+			console.warn("[updates] background self-update probe failed", outcome.error.message);
+			const release = await checkLatestRelease({
+				currentVersion: app.getVersion(),
+				fetchLatest: (url, init) => net.fetch(url, init),
+				signal: AbortSignal.timeout(10_000),
+			});
+			if (release.kind === "available") {
+				setUpdateBadge({ state: "available", version: release.latestVersion }, release.releaseUrl);
+			}
+			return;
+		}
+		if (outcome.kind !== "downloaded") {
+			// The release it advertised was pulled, or this copy got there another way. A ready
+			// badge stays: its installer is on disk and still installs.
+			if (outcome.kind === "current" && updateBadge?.state === "available") setUpdateBadge(null);
+			return;
+		}
+		const { version } = outcome;
+		if (updateBadge?.state === "ready" && updateBadge.version === version) return;
+		const downloaded = await downloadSelfUpdate();
+		if (downloaded.kind === "failed") {
+			console.warn("[updates] background download failed", downloaded.error.message);
+			// The click downloads it again, through the dialogs that can report a second failure.
+			setUpdateBadge({ state: "available", version });
+			return;
+		}
+		setUpdateBadge({ state: "ready", version });
+	} catch (error) {
+		console.error("[updates] background check failed", error);
+	} finally {
+		updateCheckInFlight = false;
+	}
+}
+
+/** The update button, the only thing that installs an update. A click is the user deciding, so a
+ *  live CLI run does not stop it; a take does, with the dialog that says why. */
+async function applyUpdate() {
+	const badge = updateBadge;
+	if (!badge || applyUpdateInFlight) return;
+	applyUpdateInFlight = true;
+	try {
+		if (updateReleasePage) {
+			await shell.openExternal(updateReleasePage);
+			return;
+		}
+		// Asked before any download: one started mid-take would compete with the encoder, and
+		// only be refused once it had finished.
+		const blocked = installBlock();
+		if (blocked) await showBlockedInstall(blocked);
+		else if (badge.state === "available") await downloadAndInstall(badge.version);
+		else await installWhenReady();
+	} finally {
+		applyUpdateInFlight = false;
+	}
+}
+
+function startBackgroundUpdateTimer() {
+	if (backgroundUpdateTimer) return;
+	if (
+		!shouldStartBackgroundUpdateTimer({
+			isPackaged: app.isPackaged,
+			ownsItsUpdates: ownsItsUpdates(getInstallChannel()),
+		})
+	) {
+		return;
+	}
+	setTimeout(() => {
+		void runBackgroundUpdateCheck();
+	}, BACKGROUND_UPDATE_FIRST_CHECK_MS).unref?.();
+	backgroundUpdateTimer = setInterval(() => {
+		void runBackgroundUpdateCheck();
+	}, BACKGROUND_UPDATE_INTERVAL_MS);
+	backgroundUpdateTimer.unref?.();
+}
+
+/** `onVerdict` fires as soon as we know whether an update exists — before any of the dialogs
+ *  that answer leads to. The HUD's button waits on it to drop its "Checking…" label, and must
+ *  not be left spinning behind a dialog the user walked away from, or behind a 240 MB
+ *  download they approved. */
+/** `checkForSelfUpdate` accepts no signal and no timeout, so a stalled update feed (corporate
+ *  proxy, CDN blackhole) hangs it forever. Unbounded, that would leave `checkForUpdates`'
+ *  `finally` unreachable and `updateCheckInFlight` latched true for the rest of the session,
+ *  silently turning every later check — menu, tray and HUD — into a no-op. */
+async function probeSelfUpdate(): Promise<UpdateOutcome> {
+	let timer: NodeJS.Timeout | undefined;
+	const timeout = new Promise<UpdateOutcome>((resolve) => {
+		timer = setTimeout(
+			() => resolve({ kind: "failed", error: new Error("self-update probe timed out") }),
+			30_000,
+		);
+		timer.unref?.();
+	});
+	try {
+		return await Promise.race([checkForSelfUpdate(getInstallChannel()), timeout]);
+	} finally {
+		if (timer) clearTimeout(timer);
+	}
+}
+
+async function checkForUpdates(onVerdict?: () => void) {
+	if (updateCheckInFlight) {
+		// Another check owns the dialogs; this caller has nothing left to wait for.
+		onVerdict?.();
+		return;
+	}
+	updateCheckInFlight = true;
+	updateCheckAbort = new AbortController();
+	const signal = AbortSignal.any([updateCheckAbort.signal, AbortSignal.timeout(10_000)]);
+	try {
+		const result = await checkLatestRelease({
+			currentVersion: app.getVersion(),
+			fetchLatest: (url, init) => net.fetch(url, init),
+			signal,
+		});
+		if (result.kind === "current") {
+			await showMessageBox({
+				type: "info",
+				title: PRODUCT_NAME,
+				message: mainT("common", "updates.current", {
+					currentVersion: result.currentVersion,
+				}),
+			});
+			return;
+		}
+
+		// An install we built can replace itself; everything else — dev builds and an
+		// unclassified payload — can only be pointed at the download page. Ask the updater first so the
+		// buttons offered match what this install can actually do.
+		const selfUpdate = await probeSelfUpdate();
+		const canSelfUpdate = selfUpdate.kind === "downloaded";
+		if (selfUpdate.kind === "failed") {
+			// A release published before the update feeds existed has no latest*.yml. Not worth a
+			// dialog — the download page below still works — but it must not vanish silently.
+			console.warn("[updates] self-update unavailable, falling back to the release page", {
+				channel: getInstallChannel(),
+				error: selfUpdate.error.message,
+			});
+		}
+
+		const choice = await showMessageBox({
+			type: "info",
+			title: PRODUCT_NAME,
+			message: mainT("common", "updates.available", {
+				currentVersion: result.currentVersion,
+				latestVersion: result.latestVersion,
+			}),
+			buttons: [
+				canSelfUpdate
+					? mainT("common", "actions.downloadUpdate") || "Download Update"
+					: mainT("common", "actions.viewRelease") || "View Release",
+				mainT("common", "actions.cancel") || "Cancel",
+			],
+			defaultId: 0,
+			cancelId: 1,
+		});
+		if (choice.response !== 0) return;
+		if (!canSelfUpdate) {
+			await shell.openExternal(result.releaseUrl);
+			return;
+		}
+		await downloadAndInstall(result.latestVersion);
+	} catch (error) {
+		// Quitting is not a failure, and the app is already on its way out — there is nothing
+		// left to show the dialog on.
+		if (signal.aborted && updateCheckAbort?.signal.aborted) return;
+		await showMessageBox({
+			type: "error",
+			title: PRODUCT_NAME,
+			message: mainT("common", "updates.failed"),
+			detail: error instanceof Error ? error.message : String(error),
+		});
+	} finally {
+		updateCheckInFlight = false;
+		updateCheckAbort = null;
+		// Reported here, not the moment the release lookup returns. Until this point
+		// `updateCheckInFlight` is still set, so a caller told "done" early re-enables a
+		// button whose very next click hits the guard above and does nothing at all — no
+		// dialog, no error, nothing the user can see.
+		onVerdict?.();
+	}
+}
+
+function updateTrayMenu(recording: boolean = false) {
+	if (!tray) return;
+	const trayIcon = recording ? recordingTrayIcon : defaultTrayIcon;
+	const trayToolTip = recording
+		? mainT("common", "actions.recordingStatus", {
+				source: selectedSourceName,
+			}) || `Recording: ${selectedSourceName}`
+		: PRODUCT_NAME;
+	const menuTemplate = recording
+		? [
+				{
+					label: mainT("common", "actions.stopRecording") || "Stop Recording",
+					click: () => {
+						if (mainWindow && !mainWindow.isDestroyed()) {
+							mainWindow.webContents.send("stop-recording-from-tray");
+						}
+					},
+				},
+			]
+		: [
+				{
+					label: mainT("common", "actions.open") || "Open",
+					click: () => {
+						showMainWindow();
+					},
+				},
+				...(captureHost
+					? [
+							{ type: "separator" as const },
+							...captureTrayItems(captureHost),
+							{ type: "separator" as const },
+						]
+					: []),
+				...(updateBadge
+					? [
+							{
+								label:
+									mainT("common", "actions.updateTo", { version: updateBadge.version }) ||
+									`Update to ${updateBadge.version}`,
+								click: runApplyUpdate,
+							},
+						]
+					: []),
+				...(canOfferUpdateCheck()
+					? [
+							{
+								label: mainT("common", "actions.checkForUpdates") || "Check for Updates",
+								click: runUpdateCheck,
+							},
+						]
+					: []),
+				...(showUsagePingToggle()
+					? [
+							{
+								label: mainT("common", "actions.usagePing") || "Send Anonymous Usage Count",
+								type: "checkbox" as const,
+								checked: usagePingEnabled,
+								click: (item: Electron.MenuItem) => {
+									// Electron ticks the box before this runs: it shows the stored choice
+									// until the new one is stored.
+									item.checked = usagePingEnabled;
+									void persistUsagePingEnabled(!usagePingEnabled);
+								},
+							},
+						]
+					: []),
+				{ type: "separator" as const },
+				{
+					label: mainT("common", "actions.quit") || "Quit",
+					click: () => {
+						app.quit();
+					},
+				},
+			];
+	tray.setImage(trayIcon);
+	tray.setToolTip(trayToolTip);
+	tray.setContextMenu(Menu.buildFromTemplate(menuTemplate));
+}
+
+let editorHasUnsavedChanges = false;
+let isForceClosing = false;
+let isCloseConfirmInFlight = false;
+
+ipcMain.on("set-has-unsaved-changes", (_, hasChanges: boolean) => {
+	editorHasUnsavedChanges = hasChanges;
+});
+
+// Quit requested from the editor's in-app File menu. Mirrors the native
+// menu's role:"quit" so the unsaved-changes close flow still runs.
+ipcMain.on("app-quit", () => {
+	app.quit();
+});
+
+function forceCloseEditorWindow(windowToClose: BrowserWindow | null) {
+	if (!windowToClose || windowToClose.isDestroyed()) return;
+
+	isForceClosing = true;
+	setImmediate(() => {
+		try {
+			if (!windowToClose.isDestroyed()) {
+				windowToClose.close();
+			}
+		} finally {
+			isForceClosing = false;
+		}
+	});
+}
+
+function createEditorWindowWrapper() {
+	if (mainWindow) {
+		isForceClosing = true;
+		mainWindow.close();
+		isForceClosing = false;
+		mainWindow = null;
+	}
+	// The simple edition has no compositor: its editor trims and saves with ffmpeg (plan 3.3).
+	if (!fullEditionInstalled()) {
+		mainWindow = createSimpleEditorWindow(getCurrentRecordingScreenPath());
+		return;
+	}
+	mainWindow = createEditorWindow();
+	editorHasUnsavedChanges = false;
+
+	mainWindow.on("close", (event) => {
+		if (isForceClosing || !editorHasUnsavedChanges || isCloseConfirmInFlight) return;
+
+		event.preventDefault();
+		isCloseConfirmInFlight = true;
+
+		const windowToClose = mainWindow;
+		if (!windowToClose || windowToClose.isDestroyed()) return;
+
+		// Ask renderer to show the in-app close dialog.
+		windowToClose.webContents.send("request-close-confirm");
+
+		ipcMain.once("close-confirm-response", (event, choice: "save" | "discard" | "cancel") => {
+			if (event.sender.id !== windowToClose?.webContents.id) return;
+			isCloseConfirmInFlight = false;
+			if (!windowToClose || windowToClose.isDestroyed()) return;
+
+			if (choice === "save") {
+				// Save first, then close when the renderer reports done.
+				windowToClose.webContents.send("request-save-before-close");
+				ipcMain.once("save-before-close-done", (event, shouldClose: boolean) => {
+					if (event.sender.id !== windowToClose?.webContents.id) return;
+					if (!shouldClose) return;
+					forceCloseEditorWindow(windowToClose);
+				});
+			} else if (choice === "discard") {
+				forceCloseEditorWindow(windowToClose);
+			}
+			// "cancel": flag reset, window stays open
+		});
+	});
+}
+
+function createSourceSelectorWindowWrapper() {
+	sourceSelectorWindow = createSourceSelectorWindow();
+	sourceSelectorWindow.on("closed", () => {
+		sourceSelectorWindow = null;
+		if (mainWindow && !mainWindow.isDestroyed()) {
+			mainWindow.webContents.send("source-selector-closed");
+		}
+	});
+	return sourceSelectorWindow;
+}
+
+function createCountdownOverlayWindowWrapper() {
+	if (countdownOverlayWindow && !countdownOverlayWindow.isDestroyed()) {
+		return countdownOverlayWindow;
+	}
+
+	countdownOverlayWindow = createCountdownOverlayWindow();
+	countdownOverlayWindow.on("closed", () => {
+		countdownOverlayWindow = null;
+	});
+	return countdownOverlayWindow;
+}
+
+// Closing every window leaves the app in the tray (plan decision 6.8), unless the user turned
+// that off; quitting is the tray's or the HUD's Quit. CLI mode owns its own lifecycle (see
+// electron/cli/cliMain.ts).
+if (!cliCommand) {
+	app.on("window-all-closed", handleLastWindowClosed);
+	// Printed because nothing else is: a renderer or GPU process that dies takes no window
+	// with it, and the HUD, being transparent, just vanishes (#1021).
+	app.on("render-process-gone", (_event, webContents, details) => {
+		console.error(describeRenderProcessGone(webContents.getURL(), details));
+	});
+	app.on("child-process-gone", (_event, details) => {
+		console.error(describeChildProcessGone(details));
+	});
+	// The countdown overlay hides between takes instead of closing, so it would keep
+	// `window-all-closed` from ever firing (#961). Close it with the last other window. Every
+	// HUD/editor switch opens the next window before the previous one's `closed` arrives, so
+	// this only fires when the user really closed the last one.
+	app.on("browser-window-created", (_, win) => {
+		win.once("closed", () => {
+			const preview = getCameraPreviewWindow();
+			const captureButton = getFloatingButtonWindow();
+			if (
+				isOnlyLingeringOverlay(BrowserWindow.getAllWindows(), [
+					countdownOverlayWindow,
+					preview,
+					captureButton,
+				])
+			) {
+				countdownOverlayWindow?.close();
+				// destroy(), not close(): the preview turns a close into a hide.
+				preview?.destroy();
+				// The floating capture button stays up on purpose: it is how a capture starts with no
+				// window open. It also keeps `window-all-closed` from firing, so decide here instead.
+				if (captureButton && !captureButton.isDestroyed()) handleLastWindowClosed();
+			}
+		});
+	});
+}
+
+let sttShutdownPromise: Promise<void> | null = null;
+let sttShutdownFinished = false;
+
+// Electron does not wait for an async event listener. Hold the first quit long
+// enough to terminate the long-lived Whisper helper, then re-enter app.quit()
+// with a guard so the second before-quit event can proceed normally. Without
+// this, a normal quit orphaned the helper with the model and GPU
+// resources still resident after every OpenScreen window had gone away.
+app.on("before-quit", (event) => {
+	// A check started seconds ago must not settle after the app is gone and try to open a
+	// dialog on a quitting app. Aborting on the FIRST quit is deliberate even though that
+	// quit is deferred below: the user asked to leave, and a check they can re-run from the
+	// tray is not worth holding the helper's teardown behind.
+	updateCheckAbort?.abort();
+	if (sttShutdownFinished) return;
+	event.preventDefault();
+	if (sttShutdownPromise) return;
+	// The one line that tells a quit from a crash in a pasted log. CLI runs report
+	// their own end on their own protocol.
+	if (!cliCommand) {
+		console.info("[app] quitting");
+	}
+	sttShutdownPromise = shutdownStt()
+		.catch((error) => {
+			console.error("[stt] Failed to stop whisper helper during app quit:", error);
+		})
+		// Chat history is written asynchronously. Flushing after the helper stops also
+		// catches a reply that landed meanwhile; a turn still running is not waited for.
+		.then(flushChatPersistence)
+		.finally(() => {
+			sttShutdownFinished = true;
+			app.quit();
+		});
+});
+
+app.on("will-quit", () => {
+	unregisterAllGlobalShortcuts();
+	mainLogFile.flush();
+});
+
+const appReady = !cliCommand && hasSingleInstanceLock ? app.whenReady() : null;
+
+appReady?.then(async () => {
+	session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+		const allowed = [
+			"media",
+			"audioCapture",
+			"microphone",
+			"videoCapture",
+			"camera",
+			"screen",
+			"display-capture",
+		];
+		return allowed.includes(permission);
+	});
+
+	session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+		const allowed = [
+			"media",
+			"audioCapture",
+			"microphone",
+			"videoCapture",
+			"camera",
+			"screen",
+			"display-capture",
+		];
+		callback(allowed.includes(permission));
+	});
+
+	session.defaultSession.setDisplayMediaRequestHandler(
+		(request, callback) => {
+			const source = getSelectedDesktopSource();
+			// ponytail: diagnostic for the 0-byte screen-recording bug. Log what
+			// we're handing to the renderer so we can see if the source is stale
+			// or the handler is returning an empty payload.
+			console.info(
+				`[display-media] videoRequested=${request.videoRequested} ` +
+					`audioRequested=${request.audioRequested} ` +
+					`source=${source ? `${source.id} (${source.name})` : "(none)"}`,
+			);
+			if (!request.videoRequested || !source) {
+				callback({});
+				return;
+			}
+
+			callback({
+				video: source,
+				...(request.audioRequested && process.platform === "win32" ? { audio: "loopback" } : {}),
+			});
+		},
+		{ useSystemPicker: false },
+	);
+
+	// ponytail: forward renderer console.warn/error to main-process stdout so
+	// recorder diagnostics (which fire in the renderer) show up next to the
+	// main-process logs in `npm run dev` output. Without this, the
+	// `[recorder:...]` lines from recorderHandle.ts are only visible in
+	// DevTools. One-time wire; no per-message cost beyond a single IPC hop.
+	const logChannels = ["log", "warn", "error"] as const;
+	for (const channel of logChannels) {
+		ipcMain.on(`renderer-console-${channel}`, (_event, ...args) => {
+			const text = args
+				.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg)))
+				.join(" ");
+			const stream = channel === "error" ? process.stderr : process.stdout;
+			stream.write(`[renderer:${channel}] ${text}\n`);
+		});
+	}
+
+	ipcMain.on("hud-overlay-close", async () => {
+		const { response } = await showMessageBox({
+			type: "question",
+			title: PRODUCT_NAME,
+			message: mainT("dialogs", "confirmQuit.message"),
+			detail: mainT("dialogs", "confirmQuit.detail"),
+			buttons: [mainT("common", "actions.quit"), mainT("common", "actions.cancel")],
+			defaultId: 0,
+			cancelId: 1,
+		});
+		if (response === 0) app.quit();
+	});
+	ipcMain.handle("set-locale", (_, locale: string) => {
+		setMainLocale(locale);
+		setupApplicationMenu();
+		updateTrayMenu();
+	});
+
+	ipcMain.handle("update-global-shortcut", (_, binding: ShortcutBinding) => {
+		const success = registerOpenAppShortcut(binding, showMainWindow);
+		return { success };
+	});
+
+	ipcMain.handle("is-global-shortcut-available", () => isGlobalShortcutAvailable());
+
+	// The HUD's settings panel shows the running version and, where this copy owns its updates,
+	// runs the same check the menu does. Registered here rather than in ipc/handlers.ts because
+	// this is where the check and the install channel already live — but inside `appReady`, like
+	// every other handler in this file: at module scope they would also be live in the headless
+	// CLI boot path and in a losing second instance that is on its way to app.quit().
+	ipcMain.handle("get-app-info", () => ({
+		version: app.getVersion(),
+		canCheckForUpdates: true,
+	}));
+
+	// The FULL veto, permanent and transient, for a caller that can ask again at the moment it
+	// needs the answer. `get-app-info` deliberately carries only the permanent half because the
+	// HUD reads it once per mount (see 33e19d6e); the editor's app menu has no such excuse — it
+	// asks each time it opens, so a stale "yes" cannot outlive the take that invalidated it.
+	// Without this, that menu would keep offering a check mid-recording that the handler below
+	// then silently refuses.
+	ipcMain.handle("can-check-for-updates-now", () => canOfferUpdateCheck());
+
+	// The update button. Pushed as `update-badge-changed`; this is for a window that mounts later.
+	ipcMain.handle("get-update-badge", () => updateBadge);
+	// Returns at once: whatever follows the click is a native dialog or a quit, owned by this side.
+	ipcMain.handle("apply-update", () => {
+		runApplyUpdate();
+	});
+
+	// The one-time star ask. Decided here, not in the renderer, for the same reason the update
+	// check is: the take flag and the install channel live in this file, and a rule enforced in
+	// two places is a rule that gets asked two different ways. The renderer learns yes or no —
+	// never the counters behind it, which stay on disk and are reported nowhere.
+	//
+	// Its own store instance: `AppSettingsStore` is a stateless wrapper around one JSON file, so
+	// this costs a path string, and the alternative is threading ipc/handlers.ts' instance out
+	// through a module that has no other reason to export it.
+	const starPromptSettings = new AppSettingsStore(app.getPath("userData"));
+
+	ipcMain.handle("star-prompt:export-finished", () => {
+		const { successfulExports, dismissed } = starPromptSettings.recordSuccessfulExport();
+		return {
+			offer: offersStarPrompt({
+				successfulExports,
+				dismissed,
+				recording: isRecording,
+				// Every handler in this file is registered inside `appReady`, which the CLI boot
+				// path never reaches, so this is the second lock on a shut door — see the note on
+				// `headless` in star-prompt.ts.
+				headless: cliCommand !== null,
+			}),
+		};
+	});
+
+	// Opening the repo goes through main, so the renderer holds no URL at all and every surface
+	// that offers a star opens the same one.
+	ipcMain.handle("star-prompt:open-repo", () => {
+		runStarOnGithub();
+	});
+
+	// Starring and declining are the same answer to this handler: the ask is over either way.
+	ipcMain.handle("star-prompt:dismiss", () => {
+		starPromptSettings.dismissStarPrompt();
+	});
+
+	ipcMain.handle("check-for-updates", async () => {
+		// The renderer hides the button while recording. A renderer is not where that rule gets
+		// to be enforced.
+		if (!canOfferUpdateCheck()) return;
+		await new Promise<void>((resolve) => {
+			checkForUpdates(resolve).catch((error) => {
+				console.error("[updates] check failed", error);
+				resolve();
+			});
+		});
+	});
+
+	// Deliberately no updater touch here: importing electron-updater costs
+	// startup time and the channels that cannot use it must not pay for it at
+	// all (see auto-updater.ts getUpdater) — every real update path applies
+	// its settings lazily on first use.
+	usagePingEnabled = loadUsagePingState(app.getPath("userData")).enabled;
+	createTray();
+	updateTrayMenu();
+	startBackgroundUpdateTimer();
+	runUsagePing();
+	setInterval(runUsagePing, USAGE_PING_INTERVAL_MS).unref();
+	setupApplicationMenu();
+	syncRecordingsDirToWorkspace();
+	await ensureRecordingsDir();
+
+	function switchToHudWrapper() {
+		if (isWindowsUpdatePending()) return;
+		if (mainWindow) {
+			isForceClosing = true;
+			mainWindow.close();
+			isForceClosing = false;
+			mainWindow = null;
+		}
+		showMainWindow();
+	}
+
+	const { mcpController, mcpAppChannel, startNewRecording, startAreaRecording, openVideo } =
+		registerIpcHandlers(
+			createEditorWindowWrapper,
+			createSourceSelectorWindowWrapper,
+			createCountdownOverlayWindowWrapper,
+			() => mainWindow,
+			() => sourceSelectorWindow,
+			() => countdownOverlayWindow,
+			(recording: boolean, sourceName: string, preparing = false) => {
+				selectedSourceName = sourceName;
+				recordingStartPending = recording && preparing;
+				isRecording = recording && !preparing;
+				setDisplaySleepBlocked(recording);
+				// The floating capture button hides for the take; the area frame goes with it.
+				onCaptureRecordingStateChanged(recording);
+				if (!tray) createTray();
+				updateTrayMenu(isRecording);
+				// `canOfferUpdateCheck()` now answers "not mid-take" too, and the app/Help menus are
+				// built once at startup — without this they keep offering the check during a take.
+				setupApplicationMenu();
+				if (!recording) {
+					syncRecordingsDirToWorkspace();
+					showMainWindow();
+				}
+			},
+			switchToHudWrapper,
+			() => editorHasUnsavedChanges,
+		);
+
+	// Native STT (whisper.cpp + forced alignment) — single instance per app.
+	registerSttIpc(ipcMain);
+
+	captureHost = {
+		settings: captureSettings(),
+		notify: (title, body) => {
+			if (Notification.isSupported()) new Notification({ title, body }).show();
+		},
+		startRecording: ({ area }) => {
+			const display = area && screen.getAllDisplays().find((d) => d.id === area.displayId);
+			if (!area || !display) {
+				startNewRecording();
+				return;
+			}
+			void startAreaRecording(display.id, {
+				x: area.x,
+				y: area.y,
+				width: area.width,
+				height: area.height,
+				displayWidth: display.size.width,
+				displayHeight: display.size.height,
+			});
+		},
+		showMainWindow,
+		openVideoInEditor: async (file) => {
+			// Opening the editor closes the HUD running a take, and replaces an editor with unsaved
+			// edits without asking.
+			const editorBusy = editorHasUnsavedChanges && mainWindow && !mainWindow.isDestroyed();
+			if (isRecording || recordingStartPending || editorBusy) return false;
+			const opened = await openVideo(file);
+			if (!opened.success) throw new Error(opened.message ?? `Cannot open ${file}`);
+			createEditorWindowWrapper();
+			return true;
+		},
+		onSettingsChanged: () => {
+			syncRecordingsDirToWorkspace();
+			registerCaptureShortcuts();
+			updateTrayMenu(isRecording);
+		},
+	};
+	registerCaptureFeatures(captureHost);
+	registerCaptureShortcuts();
+	updateTrayMenu(isRecording);
+
+	await loadAndRegisterGlobalShortcut(showMainWindow);
+
+	// --bench=<query>: run the export bench instead of the app. Opens the real
+	// editor window (same webPreferences, same preload) pointed at the bench
+	// entry, and quits when it reports back. See src/bench/runBench.ts.
+	const benchArg = process.argv.find((a) => a.startsWith("--bench="));
+	if (benchArg) {
+		ipcMain.handle("bench:finished", () => {
+			// Let the reply reach the renderer before the process goes away.
+			setTimeout(() => app.exit(0), 100);
+		});
+		const query = Object.fromEntries(new URLSearchParams(benchArg.slice("--bench=".length)));
+		mainWindow = createEditorWindow({ ...query, windowType: "bench" });
+		return;
+	}
+
+	createWindow();
+	// Off unless the user turned it on in Settings → AI. Started here rather than
+	// in registerIpcHandlers so neither the headless CLI nor a bench run binds it.
+	void mcpController.startIfEnabled();
+	// Always on, unlike the in-app server: `openscreen mcp` forwards its document calls here
+	// so the app stays the one writer of its projects (app-channel.ts). Without it, that
+	// server works on the files and refuses the project the editor holds.
+	serveAppChannel({ userDataDir: app.getPath("userData"), ...mcpAppChannel })
+		.then((channel) => app.once("will-quit", () => channel.close()))
+		.catch((error) => console.warn("[mcp] could not open the channel for openscreen mcp:", error));
+});

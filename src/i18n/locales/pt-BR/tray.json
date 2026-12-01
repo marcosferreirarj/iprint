@@ -1,0 +1,18 @@
+{
+	"captureRegion": "Capturar região",
+	"captureFullscreen": "Capturar tela cheia",
+	"capturePreviousRegion": "Capturar região anterior",
+	"captureScrolling": "Captura com rolagem",
+	"captureWindow": "Capturar janela",
+	"pickColor": "Pegar uma cor",
+	"readCodes": "Ler QR code ou código de barras",
+	"captureAndroid": "Capturar tela do Android",
+	"recordVideo": "Gravar vídeo",
+	"recordArea": "Gravar uma área",
+	"openGallery": "Abrir galeria",
+	"showCaptureButton": "Mostrar botão de captura",
+	"stillRunningTitle": "O iprint continua aberto",
+	"stillRunningBody": "Ele fica na bandeja para as capturas estarem sempre a uma tecla de distância. Para sair, use o menu do ícone da bandeja.",
+	"shortcutTakenTitle": "Atalho indisponível",
+	"shortcutTakenBody": "{{shortcut}} já é usado por outro programa. Escolha outra tecla nas configurações de captura."
+}

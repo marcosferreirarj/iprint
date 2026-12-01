@@ -1,0 +1,89 @@
+{
+	"menu": {
+		"captureRegion": "Capture region",
+		"captureFullscreen": "Capture full screen",
+		"capturePreviousRegion": "Capture previous region",
+		"recordVideo": "Record video",
+		"recordArea": "Record an area",
+		"openGallery": "Open gallery",
+		"hideButton": "Hide this button"
+	},
+	"notify": {
+		"failedTitle": "Capture failed",
+		"colorCopied": "Colour copied to the clipboard",
+		"formatFallbackTitle": "Saved as PNG instead",
+		"saveFailedTitle": "The capture could not be saved"
+	},
+	"overlay": {
+		"hint": {
+			"region": "Drag to select a region, or click a window",
+			"window": "Click the window to capture",
+			"color": "Click to copy the colour under the cursor",
+			"scroll": "Select the area that scrolls",
+			"recordArea": "Select the area to record"
+		},
+		"cursorOn": "Cursor: on (M)",
+		"cursorOff": "Cursor: off (M)",
+		"helpKey": "Help (H)",
+		"help": {
+			"title": "Keyboard and mouse",
+			"drag": "Drag a region: it is captured when you release the mouse",
+			"click": "Click a highlighted window: capture that window",
+			"cursor": "M: include the mouse cursor or not",
+			"cancel": "Esc or right-click: cancel"
+		}
+	},
+	"floating": {
+		"tooltip": "Capture region (right-click for more, drag to move)"
+	},
+	"scroll": {
+		"frames": "{{n}} frames captured — scroll the page",
+		"scrolling": "Scrolling… {{n}} frames",
+		"stitching": "Joining the frames…",
+		"addFrame": "Add frame",
+		"auto": "Scroll automatically",
+		"finish": "Finish",
+		"cancel": "Cancel"
+	},
+	"settings": {
+		"saving": "Saving",
+		"format": "Image format",
+		"fileName": "File name",
+		"fileNameHelp": "{yyyy} {MM} {dd} {HH} {mm} {ss} are replaced by the date and time",
+		"afterCapture": "After a capture",
+		"save": "Save to the workspace",
+		"copy": "Copy to the clipboard",
+		"clipboardOnly": "Clipboard only (do not save)",
+		"open": "Then open",
+		"openEditor": "The image editor",
+		"openGallery": "The gallery",
+		"openNone": "Nothing",
+		"resize": "Shrink to fit",
+		"border": "Add a border",
+		"watermark": "Add a watermark",
+		"capture": "Capture",
+		"includeCursor": "Include the mouse cursor",
+		"allDisplays": "Full screen captures every display",
+		"floatingButton": "Show the floating capture button",
+		"keepInTray": "Keep running in the tray when the window closes",
+		"galleryCleanup": "Move old captures to the recycle bin after",
+		"days": "days",
+		"shortcuts": "Shortcuts",
+		"shortcutDuplicate": "Used twice",
+		"shortcutTaken": "In use by another program",
+		"shortcutInvalid": "Not a valid shortcut",
+		"pressKeys": "Press the keys…",
+		"none": "None",
+		"clear": "Remove shortcut"
+	},
+	"actions": {
+		"captureRegion": "Capture region",
+		"captureFullscreen": "Capture full screen",
+		"capturePreviousRegion": "Capture previous region",
+		"captureScrolling": "Scrolling capture",
+		"recordVideo": "Record video",
+		"recordArea": "Record an area",
+		"openGallery": "Open gallery",
+		"openApp": "Open the app"
+	}
+}

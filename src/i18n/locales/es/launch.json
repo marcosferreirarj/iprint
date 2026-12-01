@@ -1,0 +1,92 @@
+{
+	"floatingCamera": {
+		"title": "Vista previa de cámara",
+		"show": "Mostrar vista previa de cámara",
+		"hide": "Ocultar vista previa de cámara",
+		"smaller": "Reducir vista previa",
+		"larger": "Ampliar vista previa"
+	},
+	"tooltips": {
+		"hideHUD": "Ocultar HUD",
+		"hideHUDTip": "Ocultar la barra. Vuelve a mostrarla desde el icono de la bandeja del sistema.",
+		"closeApp": "Cerrar aplicación",
+		"restartRecording": "Eliminar esta grabación y empezar una nueva",
+		"cancelRecording": "Detener y eliminar esta grabación",
+		"pauseRecording": "Pausar grabación",
+		"resumeRecording": "Reanudar grabación",
+		"expandHud": "Mostrar todos los controles",
+		"collapseHud": "Mostrar solo cámara y grabar",
+		"changeSource": "Elegir otra pantalla o ventana",
+		"systemAudio": "Audio del sistema: graba el sonido que reproduce tu equipo",
+		"microphone": "Micrófono: graba tu voz",
+		"camera": "Cámara: te graba en una capa aparte que puedes mover en el editor",
+		"openStudio": "Abrir Studio: el editor de tus grabaciones"
+	},
+	"audio": {
+		"systemAudio": "Audio del sistema",
+		"microphone": "Micrófono",
+		"inputDevice": "Dispositivo de entrada"
+	},
+	"webcam": {
+		"searching": "Buscando...",
+		"noneFound": "No se encontró cámara",
+		"unavailable": "Cámara no disponible",
+		"camera": "Cámara",
+		"cameraDevice": "Dispositivo de cámara",
+		"quality": "Calidad de la cámara",
+		"quality1080p": "1080p",
+		"quality1440p": "1440p",
+		"quality2160p": "4K"
+	},
+	"cursor": {
+		"name": "Cursor editable",
+		"editableTip": "Cursor editable: se graba por separado, así puedes cambiar su estilo y usar el zoom automático en el editor",
+		"systemTip": "Cursor del sistema: tu cursor real, grabado en el video. Sin cambios de estilo ni zoom automático."
+	},
+	"sourceSelector": {
+		"loading": "Cargando fuentes...",
+		"screens": "Pantallas ({{count}})",
+		"windows": "Ventanas ({{count}})",
+		"emptyTitle": "No se encontraron pantallas ni ventanas",
+		"emptyDescription": "Si acabas de conceder permiso de grabación de pantalla, recarga este selector.",
+		"loadFailedDescription": "iprint no pudo cargar las fuentes de captura. Recarga este selector e inténtalo de nuevo.",
+		"defaultSourceName": "Pantalla"
+	},
+	"recording": {
+		"selectSource": "Por favor selecciona una fuente para grabar",
+		"systemPicker": "El sistema te preguntará qué compartir",
+		"start": "Iniciar grabación",
+		"stop": "Detener y guardar la grabación",
+		"saving": "Guardando..."
+	},
+	"language": "Idioma",
+	"languageWithName": "Idioma: {{language}}",
+	"systemLanguagePrompt": {
+		"title": "¿Usar el idioma del sistema?",
+		"description": "Detectamos {{language}} como idioma de tu sistema. ¿Quieres cambiar iprint a {{language}}?",
+		"switch": "Cambiar a {{language}}",
+		"keepDefault": "Mantener idioma actual"
+	},
+	"softwareEncoderFallback": {
+		"title": "Se cambió a codificación por software",
+		"description": "El codificador GPU predeterminado no pudo iniciarse, por lo que iprint pasó a la codificación H.264 por software. La grabación debería continuar con normalidad, pero el uso de CPU puede ser mayor.",
+		"dismiss": "Entendido",
+		"dontShowAgain": "No volver a mostrar"
+	},
+	"deviceSettings": {
+		"title": "Ajustes de dispositivos",
+		"close": "Cerrar",
+		"micLevel": "Nivel de entrada",
+		"micHint": "Habla para probar tu micrófono",
+		"noMicrophones": "No se encontró ningún micrófono",
+		"preview": "Vista previa",
+		"previewUnavailable": "Vista previa no disponible",
+		"about": "Acerca de",
+		"version": "Versión {{version}}",
+		"checkingForUpdates": "Buscando…",
+		"recording": "Grabación",
+		"showWebcamPreview": "Mostrar vista previa de la webcam",
+		"captureSettings": "Ajustes de captura…",
+		"back": "Volver"
+	}
+}

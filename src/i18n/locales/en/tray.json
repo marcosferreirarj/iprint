@@ -1,0 +1,18 @@
+{
+	"captureRegion": "Capture region",
+	"captureFullscreen": "Capture full screen",
+	"capturePreviousRegion": "Capture previous region",
+	"captureScrolling": "Scrolling capture",
+	"captureWindow": "Capture window",
+	"pickColor": "Pick a colour",
+	"readCodes": "Read QR code or barcode",
+	"captureAndroid": "Capture Android screen",
+	"recordVideo": "Record video",
+	"recordArea": "Record an area",
+	"openGallery": "Open gallery",
+	"showCaptureButton": "Show capture button",
+	"stillRunningTitle": "iprint is still running",
+	"stillRunningBody": "It keeps running in the tray so captures stay one key away. Quit from the tray icon's menu.",
+	"shortcutTakenTitle": "Shortcut unavailable",
+	"shortcutTakenBody": "{{shortcut}} is already used by another program. Choose another key in the capture settings."
+}

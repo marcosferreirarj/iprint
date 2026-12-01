@@ -1,0 +1,9 @@
+{
+	"title": "QR code and barcode reader",
+	"reading": "Reading codes…",
+	"nothingFound": "No QR code or barcode found",
+	"nothingFoundHint": "Try capturing a larger area around the code.",
+	"copy": "Copy",
+	"copied": "Copied",
+	"openLink": "Open link"
+}
